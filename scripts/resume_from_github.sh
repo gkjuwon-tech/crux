@@ -1,14 +1,13 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# One-command resume helper for CRUX 53.93M from Stage 1 Step 1,100.
-# Downloads checkpoints (v0.1-ckpt-step1100) and dataset (v0.1-dataset) from
-# gkjuwon-tech/crux GitHub Releases, verifies SHA-256 checksums, and either prints
-# or immediately runs the exact training resume command (`--run`).
+# One-command resume helper for CRUX 53.93M from Stage 1 Step 1,100 using pure git.
+# Fetches 45 MiB binary chunks from dedicated orphan branches (`ckpt-step1100` and
+# `dataset-final`), reassembles checkpoints & Parquets, verifies SHA-256 checksums,
+# and prints or immediately launches `colab_train_driver.py --resume auto`.
 
-REPO_OWNER_NAME="${CRUX_GH_REPO:-gkjuwon-tech/crux}"
-CKPT_TAG="${CRUX_CKPT_TAG:-v0.1-ckpt-step1100}"
-DATA_TAG="${CRUX_DATA_TAG:-v0.1-dataset}"
+CKPT_BRANCH="${CRUX_CKPT_BRANCH:-ckpt-step1100}"
+DATA_BRANCH="${CRUX_DATA_BRANCH:-dataset-final}"
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT_DIR="$(cd "${SCRIPT_DIR}/.." && pwd)"
@@ -39,20 +38,25 @@ done
 
 mkdir -p "${RUN_DIR}" "${DATA_DIR}"
 
-if ! command -v gh >/dev/null 2>&1; then
-  echo "ERROR: GitHub CLI ('gh') is required to download private release assets." >&2
-  echo "Install gh (https://cli.github.com/) and run 'gh auth login' first." >&2
+if ! git -C "${ROOT_DIR}" rev-parse --is-inside-work-tree >/dev/null 2>&1; then
+  echo "ERROR: ${ROOT_DIR} is not a git working tree." >&2
   exit 1
 fi
 
-echo "[1/3] Downloading checkpoints (${CKPT_TAG}) into ${RUN_DIR} ..."
+TMP_STAGE="$(mktemp -d)"
+cleanup() {
+  rm -rf "${TMP_STAGE}"
+}
+trap cleanup EXIT
+
+echo "[1/3] Restoring Stage 1 Step 1,100 checkpoints from branch '${CKPT_BRANCH}'..."
 if [ ! -f "${RUN_DIR}/ckpt_latest.pt" ] || [ ! -f "${RUN_DIR}/ckpt_best.pt" ]; then
-  gh release download "${CKPT_TAG}" \
-    -R "${REPO_OWNER_NAME}" \
-    --dir "${RUN_DIR}" \
-    --pattern "ckpt_latest.pt" \
-    --pattern "ckpt_best.pt" \
-    --clobber
+  git -C "${ROOT_DIR}" fetch --depth=1 origin "${CKPT_BRANCH}"
+  mkdir -p "${TMP_STAGE}/ckpt"
+  git -C "${ROOT_DIR}" archive FETCH_HEAD | tar -x -C "${TMP_STAGE}/ckpt"
+  cat "${TMP_STAGE}/ckpt"/ckpt_latest.pt.part* > "${RUN_DIR}/ckpt_latest.pt"
+  cat "${TMP_STAGE}/ckpt"/ckpt_best.pt.part* > "${RUN_DIR}/ckpt_best.pt"
+  rm -rf "${TMP_STAGE}/ckpt"
 else
   echo "  -> ckpt_latest.pt & ckpt_best.pt already exist locally, verifying hashes..."
 fi
@@ -62,12 +66,20 @@ echo "[Verify] Checking checkpoint SHA-256 checksums..."
 
 if [ "${SKIP_DATASET}" -eq 0 ]; then
   if [ ! -f "${DATA_DIR}/crux_items_train.parquet" ] || [ ! -f "${DATA_DIR}/crux_twins_train.parquet" ]; then
-    echo "[2/3] Downloading 6 final Parquet files (${DATA_TAG}, ~1.2 GiB) into ${DATA_DIR} ..."
-    gh release download "${DATA_TAG}" \
-      -R "${REPO_OWNER_NAME}" \
-      --dir "${DATA_DIR}" \
-      --pattern "*.parquet" \
-      --clobber
+    echo "[2/3] Restoring 6 final Parquet files (~1.16 GiB) from branch '${DATA_BRANCH}'..."
+    git -C "${ROOT_DIR}" fetch --depth=1 origin "${DATA_BRANCH}"
+    mkdir -p "${TMP_STAGE}/data"
+    git -C "${ROOT_DIR}" archive FETCH_HEAD | tar -x -C "${TMP_STAGE}/data"
+    for name in \
+      crux_items_train.parquet \
+      crux_items_val.parquet \
+      crux_items_test.parquet \
+      crux_twins_train.parquet \
+      crux_twins_val.parquet \
+      crux_twins_test.parquet; do
+      cat "${TMP_STAGE}/data/${name}".part* > "${DATA_DIR}/${name}"
+    done
+    rm -rf "${TMP_STAGE}/data"
   else
     echo "[2/3] Parquet files already present in ${DATA_DIR}."
   fi
@@ -77,7 +89,7 @@ if [ "${SKIP_DATASET}" -eq 0 ]; then
     (cd "${DATA_DIR}" && grep '\.parquet$' "${RUN_DIR}/local_data.sha256" | sha256sum -c -)
   fi
 else
-  echo "[2/3] Skipping dataset download (--skip-dataset)."
+  echo "[2/3] Skipping dataset restore (--skip-dataset)."
 fi
 
 PY_BIN="${PYTHON_BIN:-python3}"

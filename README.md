@@ -6,14 +6,16 @@
 
 ---
 
-## 1. 현재 학습 상태 & GitHub Release 아티팩트 (즉시 이어하기)
+## 1. 저장소 브랜치 구조 & 대용량 바이너리 위치 (즉시 이어하기)
 
-무료 Colab Tesla T4 (`crux_t4_55m`, **53,927,753 params**)에서 3단계 커리큘럼 중 **Stage 1 (`1,100 / 25,000` steps)** 까지 학습된 상태에서 안전하게 일시정지되었으며, 대용량 바이너리는 본 레포의 **GitHub Releases** 두 곳에 무결성 검증(SHA-256)과 함께 업로드되어 있습니다.
+무료 Colab Tesla T4 (`crux_t4_55m`, **53,927,753 params**)에서 3단계 커리큘럼 중 **Stage 1 (`1,100 / 25,000` steps)** 까지 학습된 상태에서 안전하게 일시정지되었습니다. 대용량 체크포인트와 Parquet 데이터셋은 `main` 브랜치를 가볍게(`~6.9 MiB`) 유지하기 위해 **전용 고아 브랜치(`orphan branches`) 두 곳에 45 MiB 청크 + SHA-256 무결성 해시와 함께 보관**되어 있어 별도 `gh release` 없이 순수 `git`만으로 바로 복원·재개할 수 있습니다.
 
-| Release 태그 | 포함된 파일 | 규모 / 상태 |
+| 브랜치 | 용도 & 포함된 파일 | 규모 / 상태 |
 |---|---|---|
-| [`v0.1-ckpt-step1100`](../../releases/tag/v0.1-ckpt-step1100) | `ckpt_latest.pt` (`823.29 MiB`), `ckpt_best.pt` (`411.63 MiB`), `val_stage1_latest.md`, `metrics.jsonl`, `resolved_config.yaml`, `SHA256SUMS.txt` | **Stage 1 Step 1,100** (`global_step=1099`), Best Val **Step 1,000** (`selection_score=2.1953`) |
-| [`v0.1-dataset`](../../releases/tag/v0.1-dataset) | `crux_{items,twins}_{train,val,test}.parquet` (6개), `local_data.sha256`, `dataset_card.json`, `audit_report.md` | **단건 2,618,767건**(무덤 70.12%) + **쌍둥이 대결 쌍 387,717쌍** (~1.16 GiB) |
+| `main` | 전체 모델/학습/데이터 파이프라인 소스코드, `colab_ops`, 3D 지형 가이드 + 이미지, `SHA256SUMS.txt`, `scripts/resume_from_github.sh` | **~6.9 MiB** (`--single-branch` 초고속 클론) |
+| `ckpt-step1100` | `ckpt_latest.pt.part000..018` (`863,280,915` bytes), `ckpt_best.pt.part000..009` (`431,627,399` bytes), `SHA256SUMS.txt`, `metrics.jsonl`, `resolved_config.yaml`, `val_stage1_latest.md` | **Stage 1 Step 1,100** (`global_step=1099`), Best Val **Step 1,000** (`selection_score=2.19535`) |
+| `dataset-final` | `crux_items_{train,val,test}.parquet.part*` + `crux_twins_{train,val,test}.parquet.part*` (6종 전수), `local_data.sha256`, `dataset_card.json`, `audit_report.md` | **단건 2,618,767건**(무덤 70.12%) + **쌍둥이 대결 쌍 387,717쌍** (~1.16 GiB) |
+| `a100-bf16` | A100 BF16 학습 최적화 작업 브랜치 (`crux_a100_55m.yaml` 등) | 사용자 A100 에이전트 전용 브랜치 |
 
 ### Step 1,000 검증 지표 스냅샷 ([`runs/crux_t4_55m/val_stage1_latest.md`](runs/crux_t4_55m/val_stage1_latest.md))
 - **Model Selection Score**: **2.1953** (Step 500 `2.1769` 대비 상승)
@@ -38,7 +40,7 @@ crux/
 ├── README.md
 ├── .gitignore
 ├── scripts/
-│   └── resume_from_release.sh      # 1-커맨드 Release 체크포인트/데이터 다운로드 + SHA256 검증 + 재개
+│   └── resume_from_github.sh       # 순수 git 1-커맨드 체크포인트/데이터 복원 + SHA256 검증 + 재개
 ├── docs/
 │   ├── crux_3d_landscape_guide.md  # CRUX 3D 에너지 지형 & 물리 엔진 해설 도감 (598줄 + 프롬프트 체인)
 │   └── images/                     # 생성된 3D 지형 프리뷰 3종
@@ -62,32 +64,43 @@ crux/
 
 ## 3. 바로 이어서 학습 재개하기 (Quick Resume)
 
-### A. 체크포인트 + 데이터셋 한 번에 내려받고 Step 1,100부터 이어달리기
+### A. 체크포인트 + 데이터셋 한 번에 복원하고 Step 1,100부터 이어달리기
 ```bash
-git clone https://github.com/gkjuwon-tech/crux.git
+git clone --single-branch --branch main https://github.com/gkjuwon-tech/crux.git
 cd crux
 
 # GPU 환경 패키지 설치 (CUDA 12+ 기준)
 pip install -r crux_model/requirements_gpu.txt
 
-# GitHub Release에서 ckpt_latest.pt(Step 1,100), ckpt_best.pt(Step 1,000),
-# 그리고 6개 Parquet 데이터셋(~1.2 GiB)을 내려받아 SHA-256 검증 후 바로 재개!
-bash scripts/resume_from_release.sh --run
+# origin/ckpt-step1100 & origin/dataset-final에서 체크포인트 + 6개 Parquet(~1.16 GiB) 복원 후
+# SHA-256 검증까지 마치고 Step 1,100부터 바로 재개!
+bash scripts/resume_from_github.sh --run
 ```
-> *참고*: RTX 4090 / A10G / L4 / A100 같은 Ampere+ GPU라면 `--bf16` 플래그(`bash scripts/resume_from_release.sh --run --bf16`)로 실행하는 게 FP16 오버플로 걱정 없이 훨씬 빠르고 안정적입니다. (무료 Tesla T4에서는 기본 `--fp16` 사용)
+> *참고*: A100 / L4 / 4090 같은 Ampere+ GPU라면 `bash scripts/resume_from_github.sh --run --bf16` (또는 `a100-bf16` 브랜치 config 사용)으로 돌리면 FP16 오버플로 걱정 없이 훨씬 빠르고 안정적입니다. (체크포인트는 FP16으로 저장되었으므로 BF16 재개 시 `GradScaler` 상태는 무시하거나 초기화해도 모델·옵티마이저·EMA는 그대로 이어집니다.)
 
-### B. Google Colab T4 / Google Drive 환경에서 수동 재개
+### B. 다른 브랜치(`a100-bf16` 등)에서 체크포인트와 Parquet만 수동으로 내려받기
 ```bash
-# 1) Colab 노트북 등에서 repo 클론 + 패키지 설치 후:
-pip install pyarrow>=16.0.0 numpy scipy scikit-learn pyyaml tqdm safetensors duckdb
+# 1) 체크포인트 복원 (Stage 1 Step 1,100)
+mkdir -p runs/crux_t4_55m _tmp_ckpt
+git fetch --depth=1 origin ckpt-step1100
+git archive FETCH_HEAD | tar -x -C _tmp_ckpt
+cat _tmp_ckpt/ckpt_latest.pt.part* > runs/crux_t4_55m/ckpt_latest.pt
+cat _tmp_ckpt/ckpt_best.pt.part*   > runs/crux_t4_55m/ckpt_best.pt
+cp _tmp_ckpt/{SHA256SUMS.txt,metrics.jsonl,resolved_config.yaml,val_stage1_latest.md} runs/crux_t4_55m/
+rm -rf _tmp_ckpt
+(cd runs/crux_t4_55m && sha256sum -c SHA256SUMS.txt)
 
-# 2) gh CLI로 v0.1-ckpt-step1100, v0.1-dataset 다운로드 후 실행:
-bash scripts/resume_from_release.sh
-PYTHONPATH="$PWD/crux_model" python3 -u crux_model/scripts/colab_train_driver.py \
-  --config crux_model/configs/crux_t4_55m.yaml \
-  --data-dir "$PWD/crux_data/final" \
-  --output-dir "$PWD/runs/crux_t4_55m" \
-  --stage all --resume auto --build-index
+# 2) 6개 최종 Parquet 데이터셋 복원 (~1.16 GiB)
+mkdir -p crux_data/final _tmp_data
+git fetch --depth=1 origin dataset-final
+git archive FETCH_HEAD | tar -x -C _tmp_data
+for f in crux_items_train.parquet crux_items_val.parquet crux_items_test.parquet \
+         crux_twins_train.parquet crux_twins_val.parquet crux_twins_test.parquet; do
+  cat "_tmp_data/${f}".part* > "crux_data/final/${f}"
+done
+cp _tmp_data/{local_data.sha256,dataset_card.json,audit_report.md} crux_data/final/
+rm -rf _tmp_data
+(cd crux_data/final && sha256sum -c local_data.sha256)
 ```
 
 ### C. 코드 무결성 & CPU 통합 테스트 실행
