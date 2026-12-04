@@ -1,0 +1,46 @@
+# Python caches & packaging
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.eggs/
+build/
+dist/
+.pytest_cache/
+
+# Virtual environments & env secrets
+.venv/
+venv/
+env/
+.env
+.env.*
+
+# Large binary checkpoints & logs (stored in GitHub Release v0.1-ckpt-step1100)
+*.pt
+*.pth
+*.safetensors
+*.bin
+*.tmp
+train.log
+train_live.log
+supervisor.log
+supervisor_state.json
+sync.log
+sync_state.json
+GOAL_FINISHED.marker
+tb/
+
+# Large Parquet datasets & raw/staging artifacts (stored in GitHub Release v0.1-dataset)
+*.parquet
+*.tar.gz
+*.zip
+crux_data/raw/
+crux_data/staging/
+
+# Retrieval index binaries
+retrieval_index/
+precedent_index/
+
+# OS / IDE clutter
+.DS_Store
+.ipynb_checkpoints/

@@ -1,0 +1,285 @@
+{
+  "splits": {
+    "items_train": {
+      "rows": 2219431,
+      "size_mb": 946.02,
+      "fail_count": 1535222,
+      "fail_ratio": 0.6917,
+      "mid_count": 290968,
+      "win_count": 393241,
+      "controlled_count": 164760
+    },
+    "items_val": {
+      "rows": 198331,
+      "size_mb": 66.71,
+      "fail_count": 150311,
+      "fail_ratio": 0.7579,
+      "mid_count": 17703,
+      "win_count": 30317,
+      "controlled_count": 17037
+    },
+    "items_test": {
+      "rows": 201005,
+      "size_mb": 68.1,
+      "fail_count": 150840,
+      "fail_ratio": 0.7504,
+      "mid_count": 20201,
+      "win_count": 29964,
+      "controlled_count": 19705
+    },
+    "twins_train": {
+      "rows": 341469,
+      "size_mb": 122.65,
+      "mean_surface_similarity": 0.358,
+      "mean_score_gap": 66.49
+    },
+    "twins_val": {
+      "rows": 23087,
+      "size_mb": 8.83,
+      "mean_surface_similarity": 0.3543,
+      "mean_score_gap": 65.89
+    },
+    "twins_test": {
+      "rows": 23161,
+      "size_mb": 8.85,
+      "mean_surface_similarity": 0.3492,
+      "mean_score_gap": 66.38
+    }
+  },
+  "domains": {
+    "startup": {
+      "rows": 541517,
+      "fail_ratio": 0.6312,
+      "avg_composite": 41.87
+    },
+    "software": {
+      "rows": 424804,
+      "fail_ratio": 0.7617,
+      "avg_composite": 25.76
+    },
+    "research": {
+      "rows": 421122,
+      "fail_ratio": 0.6993,
+      "avg_composite": 27.53
+    },
+    "apps": {
+      "rows": 328956,
+      "fail_ratio": 0.7002,
+      "avg_composite": 41.07
+    },
+    "content": {
+      "rows": 306390,
+      "fail_ratio": 0.7678,
+      "avg_composite": 31.85
+    },
+    "everyday_cooking": {
+      "rows": 187176,
+      "fail_ratio": 0.7789,
+      "avg_composite": 23.81
+    },
+    "game": {
+      "rows": 163024,
+      "fail_ratio": 0.5964,
+      "avg_composite": 44.62
+    },
+    "patent": {
+      "rows": 146342,
+      "fail_ratio": 0.6735,
+      "avg_composite": 34.17
+    },
+    "community_ideas": {
+      "rows": 99436,
+      "fail_ratio": 0.6971,
+      "avg_composite": 43.62
+    }
+  },
+  "sources": {
+    "github_40m": {
+      "domain": "software",
+      "rows": 424804,
+      "fail_ratio": 0.7617,
+      "fail_rows": 323594,
+      "win_rows": 61662
+    },
+    "openalex_s3": {
+      "domain": "research",
+      "rows": 368052,
+      "fail_ratio": 0.7346,
+      "fail_rows": 270389,
+      "win_rows": 58107
+    },
+    "hacker_news": {
+      "domain": "startup",
+      "rows": 263844,
+      "fail_ratio": 0.7407,
+      "fail_rows": 195438,
+      "win_rows": 37947
+    },
+    "kickstarter": {
+      "domain": "startup",
+      "rows": 255934,
+      "fail_ratio": 0.5398,
+      "fail_rows": 138160,
+      "win_rows": 79026
+    },
+    "google_play_full": {
+      "domain": "apps",
+      "rows": 222664,
+      "fail_ratio": 0.7968,
+      "fail_rows": 177426,
+      "win_rows": 32432
+    },
+    "tmdb_movies": {
+      "domain": "content",
+      "rows": 206199,
+      "fail_ratio": 0.7888,
+      "fail_rows": 162647,
+      "win_rows": 16103
+    },
+    "food_com": {
+      "domain": "everyday_cooking",
+      "rows": 187176,
+      "fail_ratio": 0.7789,
+      "fail_rows": 145795,
+      "win_rows": 28037
+    },
+    "uspto_patents": {
+      "domain": "patent",
+      "rows": 146342,
+      "fail_ratio": 0.6735,
+      "fail_rows": 98556,
+      "win_rows": 21803
+    },
+    "steam_games": {
+      "domain": "game",
+      "rows": 114783,
+      "fail_ratio": 0.6108,
+      "fail_rows": 70110,
+      "win_rows": 24046
+    },
+    "upworthy_rct": {
+      "domain": "content",
+      "rows": 100191,
+      "fail_ratio": 0.7246,
+      "fail_rows": 72601,
+      "win_rows": 17719
+    },
+    "reddit_geclm": {
+      "domain": "community_ideas",
+      "rows": 99436,
+      "fail_ratio": 0.6971,
+      "fail_rows": 69315,
+      "win_rows": 23517
+    },
+    "google_play_2026": {
+      "domain": "apps",
+      "rows": 96152,
+      "fail_ratio": 0.5107,
+      "fail_rows": 49106,
+      "win_rows": 20995
+    },
+    "openreview_papers": {
+      "domain": "research",
+      "rows": 48731,
+      "fail_ratio": 0.4665,
+      "fail_rows": 22732,
+      "win_rows": 15891
+    },
+    "global_game_jam": {
+      "domain": "game",
+      "rows": 26232,
+      "fail_ratio": 0.2853,
+      "fail_rows": 7485,
+      "win_rows": 5617
+    },
+    "boardgamegeek": {
+      "domain": "game",
+      "rows": 22009,
+      "fail_ratio": 0.8923,
+      "fail_rows": 19639,
+      "win_rows": 2201
+    },
+    "product_hunt": {
+      "domain": "startup",
+      "rows": 21739,
+      "fail_ratio": 0.3778,
+      "fail_rows": 8213,
+      "win_rows": 4506
+    },
+    "mobilerec": {
+      "domain": "apps",
+      "rows": 10140,
+      "fail_ratio": 0.3735,
+      "fail_rows": 3787,
+      "win_rows": 2498
+    },
+    "openreview_nhop": {
+      "domain": "research",
+      "rows": 4339,
+      "fail_ratio": 0.318,
+      "fail_rows": 1380,
+      "win_rows": 1415
+    }
+  },
+  "minefield_checks": {
+    "1_global_fail_ratio": 0.7012,
+    "2_peer_fairness": [
+      {
+        "source": "google_play_full",
+        "tier": "big_corp",
+        "n": 102627,
+        "avg_tier_score": 38.97
+      },
+      {
+        "source": "google_play_full",
+        "tier": "small_indie",
+        "n": 69550,
+        "avg_tier_score": 40.22
+      },
+      {
+        "source": "steam_games",
+        "tier": "big_corp",
+        "n": 22906,
+        "avg_tier_score": 47.42
+      },
+      {
+        "source": "steam_games",
+        "tier": "small_indie",
+        "n": 73570,
+        "avg_tier_score": 43.72
+      },
+      {
+        "source": "tmdb_movies",
+        "tier": "big_corp",
+        "n": 1792,
+        "avg_tier_score": 53.26
+      },
+      {
+        "source": "tmdb_movies",
+        "tier": "small_indie",
+        "n": 4845,
+        "avg_tier_score": 49.28
+      },
+      {
+        "source": "uspto_patents",
+        "tier": "big_corp",
+        "n": 89307,
+        "avg_tier_score": 30.11
+      },
+      {
+        "source": "uspto_patents",
+        "tier": "small_indie",
+        "n": 12074,
+        "avg_tier_score": 27.8
+      }
+    ],
+    "4_zero_leakage": {
+      "split_overlap": 0,
+      "controlled_group_leak": 0,
+      "temporal_future_leak": 0,
+      "twin_cross_split_leak": 0
+    },
+    "5_zero_llm_verified": true
+  },
+  "free_disk_gb": 72.78
+}

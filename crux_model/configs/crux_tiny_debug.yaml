@@ -1,0 +1,92 @@
+name: crux_tiny_debug
+
+model:
+  d_byte: 128
+  d_model: 192
+  n_heads: 6
+  n_slots: 16
+  enc_conv_layers: 2
+  enc_byte_layers: 2
+  enc_slot_refine_layers: 1
+  p_struct_drop: 0.35
+  core_layers: 2
+  ffn_mult: 2.67
+  hyper_rank: 8
+  eq_steps_train: 3
+  eq_steps_eval: 4
+  backprop_last_k: 2
+  dropout: 0.05
+  world_hidden: 256
+  flow_hidden: 256
+  flow_layers: 3
+  flow_cond_drop_prob: 0.15
+  grad_checkpointing: false
+
+data:
+  final_dir: /home/antigravity/crux_data/final
+  max_baseline_bytes: 384
+  max_proposal_bytes: 512
+  struct_dim: 512
+  item_batch_size: 4
+  twin_batch_size: 2
+  num_workers: 0
+  prefetch_factor: 2
+  seed: 42
+  enable_hype_aug: true
+  hype_num_phrases: 4
+
+train:
+  output_dir: /home/antigravity/crux_runs/tiny_debug
+  precision: fp32
+  grad_accum_steps: 1
+  max_grad_norm: 1.0
+  ema_decay: 0.99
+  use_ema: true
+  use_fsdp: false
+  val_max_batches: 3
+  eval_max_batches: 4
+  tensorboard: false
+  seed: 42
+  stage1:
+    enabled: true
+    steps: 10
+    lr: 0.0005
+    warmup_steps: 2
+    twin_loss_mult: 1.0
+    hype_aug_prob: 0.5
+    hype_loss_mult: 1.0
+    graveyard_fp_mult: 1.0
+    eval_interval: 5
+    save_interval: 5
+    log_interval: 2
+  stage2:
+    enabled: true
+    steps: 6
+    lr: 0.0002
+    warmup_steps: 1
+    twin_loss_mult: 2.0
+    hype_aug_prob: 1.0
+    hype_loss_mult: 2.0
+    graveyard_fp_mult: 1.5
+    twin_min_surface_sim: 0.30
+    eval_interval: 3
+    save_interval: 3
+    log_interval: 2
+  stage3:
+    enabled: true
+    steps: 4
+    lr: 0.0001
+    warmup_steps: 1
+    eval_interval: 2
+    save_interval: 2
+    log_interval: 1
+
+loss:
+  grpo_group_size: 4
+  grpo_flow_steps: 4
+
+inference:
+  num_pivots: 3
+  oversample_factor: 2
+  flow_steps: 6
+  guidance_steps: 3

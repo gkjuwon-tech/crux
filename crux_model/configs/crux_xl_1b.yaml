@@ -1,0 +1,95 @@
+name: crux_xl_1b
+
+model:
+  d_byte: 576
+  d_model: 1536
+  n_heads: 24
+  n_slots: 64
+  enc_conv_layers: 4
+  enc_byte_layers: 4
+  enc_slot_refine_layers: 3
+  p_struct_drop: 0.35
+  core_layers: 9
+  ffn_mult: 2.67
+  hyper_rank: 24
+  eq_steps_train: 6
+  eq_steps_eval: 12
+  backprop_last_k: 4
+  dropout: 0.05
+  world_hidden: 2048
+  flow_hidden: 1792
+  flow_layers: 9
+  flow_cond_drop_prob: 0.15
+  grad_checkpointing: true
+
+data:
+  final_dir: /home/antigravity/crux_data/final
+  max_baseline_bytes: 640
+  max_proposal_bytes: 2304
+  struct_dim: 512
+  item_batch_size: 16
+  twin_batch_size: 8
+  num_workers: 8
+  prefetch_factor: 2
+  seed: 42
+  enable_hype_aug: true
+  hype_num_phrases: 6
+
+train:
+  output_dir: /home/antigravity/crux_runs/crux_xl_1b
+  precision: bf16
+  grad_accum_steps: 6
+  max_grad_norm: 1.0
+  ema_decay: 0.9995
+  use_ema: true
+  use_fsdp: false
+  val_max_batches: 128
+  eval_max_batches: 512
+  tensorboard: true
+  seed: 42
+  stage1:
+    enabled: true
+    steps: 100000
+    lr: 0.00018
+    warmup_steps: 3000
+    weight_decay: 0.05
+    twin_loss_mult: 1.0
+    hype_aug_prob: 0.5
+    hype_loss_mult: 1.0
+    graveyard_fp_mult: 1.0
+    eval_interval: 1500
+    save_interval: 3000
+    log_interval: 50
+  stage2:
+    enabled: true
+    steps: 30000
+    lr: 0.00006
+    warmup_steps: 800
+    weight_decay: 0.03
+    twin_loss_mult: 2.0
+    hype_aug_prob: 1.0
+    hype_loss_mult: 2.0
+    graveyard_fp_mult: 1.7
+    twin_min_surface_sim: 0.35
+    eval_interval: 750
+    save_interval: 1500
+    log_interval: 50
+  stage3:
+    enabled: true
+    steps: 10000
+    lr: 0.00003
+    warmup_steps: 300
+    weight_decay: 0.01
+    eval_interval: 500
+    save_interval: 1000
+    log_interval: 25
+
+loss:
+  grpo_group_size: 8
+  grpo_flow_steps: 12
+
+inference:
+  num_pivots: 5
+  oversample_factor: 2
+  flow_steps: 18
+  guidance_steps: 8
