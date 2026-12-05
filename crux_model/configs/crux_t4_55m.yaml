@@ -14,7 +14,7 @@ model:
   hyper_rank: 8
   eq_steps_train: 5
   eq_steps_eval: 8
-  backprop_last_k: 4
+  backprop_last_k: 5
   dropout: 0.05
   world_hidden: 640
   flow_hidden: 640

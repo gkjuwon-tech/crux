@@ -1,0 +1,103 @@
+name: crux_a100_55m
+
+model:
+  d_byte: 256
+  d_model: 512
+  n_heads: 8
+  n_slots: 24
+  enc_conv_layers: 3
+  enc_byte_layers: 2
+  enc_slot_refine_layers: 2
+  p_struct_drop: 0.65
+  core_layers: 3
+  ffn_mult: 2.50
+  hyper_rank: 8
+  eq_steps_train: 5
+  eq_steps_eval: 8
+  backprop_last_k: 5
+  dropout: 0.05
+  world_hidden: 640
+  flow_hidden: 640
+  flow_layers: 4
+  flow_cond_drop_prob: 0.15
+  grad_checkpointing: false
+
+data:
+  final_dir: /workspace/crux/crux_data/final
+  max_baseline_bytes: 640
+  max_proposal_bytes: 1280
+  struct_dim: 512
+  item_batch_size: 128
+  twin_batch_size: 64
+  num_workers: 6
+  prefetch_factor: 4
+  seed: 42
+  mix_row_groups: 8
+  balanced_eval: true
+  enable_hype_aug: true
+  hype_num_phrases: 5
+
+train:
+  output_dir: /workspace/crux/runs/crux_a100_55m
+  precision: bf16
+  grad_accum_steps: 1
+  max_grad_norm: 1.0
+  ema_decay: 0.999
+  use_ema: true
+  ema_on_cpu: false
+  use_fsdp: false
+  compile_model: true
+  val_max_batches: 32
+  eval_max_batches: 128
+  tensorboard: true
+  seed: 42
+  stage1:
+    enabled: true
+    steps: 15000
+    lr: 0.00050
+    warmup_steps: 600
+    weight_decay: 0.05
+    twin_loss_mult: 1.25
+    hype_aug_prob: 0.5
+    hype_loss_mult: 1.0
+    graveyard_fp_mult: 1.0
+    eval_interval: 500
+    save_interval: 500
+    log_interval: 25
+  stage2:
+    enabled: true
+    steps: 6000
+    lr: 0.00015
+    warmup_steps: 250
+    weight_decay: 0.03
+    twin_loss_mult: 2.25
+    hype_aug_prob: 1.0
+    hype_loss_mult: 2.0
+    graveyard_fp_mult: 1.6
+    twin_min_surface_sim: 0.35
+    eval_interval: 400
+    save_interval: 400
+    log_interval: 25
+  stage3:
+    enabled: true
+    steps: 2500
+    lr: 0.00005
+    warmup_steps: 120
+    weight_decay: 0.01
+    eval_interval: 250
+    save_interval: 250
+    log_interval: 20
+
+loss:
+  w_twin_rank: 1.8
+  w_twin_comp_rank: 1.2
+  w_ponder: 0.02
+  target_ponder_steps: 3.0
+  grpo_group_size: 8
+  grpo_flow_steps: 8
+
+inference:
+  num_pivots: 4
+  oversample_factor: 2
+  flow_steps: 14
+  guidance_steps: 6

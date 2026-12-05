@@ -44,8 +44,8 @@ from crux_model.translator.raon_translator import (
     verify_translation_fidelity,
 )
 
-REPO_ROOT = Path("/home/antigravity/crux_model")
-FINAL_DATA = Path("/home/antigravity/crux_data/final")
+REPO_ROOT = Path(__file__).resolve().parents[1]
+FINAL_DATA = REPO_ROOT.parent / "crux_data" / "final"
 
 
 def test_01_static_zero_llm_and_zero_leak():
@@ -79,6 +79,7 @@ def test_02_all_presets_meta_params_and_dynamic_operators():
     expected_ranges = {
         "crux_tiny_debug": (3e6, 15e6),
         "crux_t4_55m": (35e6, 85e6),
+        "crux_a100_55m": (35e6, 85e6),
         "crux_t4_130m": (90e6, 160e6),
         "crux_base_120m": (90e6, 160e6),
         "crux_large_450m": (350e6, 550e6),
@@ -93,6 +94,10 @@ def test_02_all_presets_meta_params_and_dynamic_operators():
         if name.startswith("crux_t4_"):
             assert cfg.train.precision == "fp16"
             assert cfg.model.grad_checkpointing is True
+        if name.startswith("crux_a100_"):
+            assert cfg.train.precision == "bf16"
+            assert cfg.model.grad_checkpointing is False
+            assert cfg.model.backprop_last_k == cfg.model.eq_steps_train
         if name == "crux_t4_130m":
             assert cfg.train.ema_on_cpu is True
         print(f"  Preset {name:18s}: {tot / 1e6:7.2f}M params", flush=True)

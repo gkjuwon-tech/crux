@@ -187,29 +187,39 @@ class CruxEnergyWorldHead(nn.Module):
             h = blk(h)
         h = self.trans_norm(h)
 
-        # Compute bounded targets in FP32 for clean precision
-        h_f = h.float()
-        surv = torch.sigmoid(self.head_survival(h_f))                 # [B, 1] in [0, 1]
-        disr = torch.tanh(self.head_disruption(h_f))                  # [B, 1] in [-1, 1]
-        eff = torch.sigmoid(self.head_efficiency(h_f))                # [B, 1] in [0, 1]
-        comp = torch.sigmoid(self.head_composite(h_f))                # [B, 1] in [0, 1]
-        preds = torch.cat([surv, disr, eff, comp], dim=-1)            # [B, 4]
+        # Compute bounded targets & planning energy in TRUE FP32 (autocast disabled!)
+        # Without disabling autocast, nn.Linear under BF16 autocast downcasts scalar outputs back
+        # to 7-bit mantissa BF16, causing massive ranking tie collapse.
+        with torch.amp.autocast(device_type=h.device.type, enabled=False):
+            h_f = h.float()
 
-        log_var = torch.clamp(self.head_log_var(h_f), min=-4.0, max=1.5)  # [B, 4]
-        std = torch.exp(0.5 * log_var)
-        bucket_logits = self.head_bucket(h_f)                         # [B, 3]
-        bucket_probs = F.softmax(bucket_logits, dim=-1)
-        pred_complexity = torch.sigmoid(self.head_complexity(h_f)).squeeze(-1)  # [B]
+            def _fp32_linear(layer: nn.Linear, x: torch.Tensor) -> torch.Tensor:
+                b = layer.bias.float() if layer.bias is not None else None
+                return F.linear(x, layer.weight.float(), b)
 
-        # Planning energy E(z_board, delta): LOWER = higher survival/disruption/efficiency, lower bloat/risk
-        raw_energy = self.head_energy(h_f).squeeze(-1)
-        energy = (
-            raw_energy
-            - 1.5 * comp.squeeze(-1)
-            - 0.5 * eff.squeeze(-1)
-            - 0.4 * disr.squeeze(-1)
-            + 0.4 * pred_complexity
-        )
+            surv = torch.sigmoid(_fp32_linear(self.head_survival, h_f))          # [B, 1] in [0, 1]
+            disr = torch.tanh(_fp32_linear(self.head_disruption, h_f))           # [B, 1] in [-1, 1]
+            eff = torch.sigmoid(_fp32_linear(self.head_efficiency, h_f))         # [B, 1] in [0, 1]
+            comp = torch.sigmoid(_fp32_linear(self.head_composite, h_f))         # [B, 1] in [0, 1]
+            preds = torch.cat([surv, disr, eff, comp], dim=-1)                   # [B, 4]
+
+            log_var = torch.clamp(_fp32_linear(self.head_log_var, h_f), min=-4.0, max=1.5)  # [B, 4]
+            std = torch.exp(0.5 * log_var)
+            bucket_logits = _fp32_linear(self.head_bucket, h_f)                  # [B, 3]
+            bucket_probs = F.softmax(bucket_logits, dim=-1)
+            pred_complexity = torch.sigmoid(_fp32_linear(self.head_complexity, h_f)).squeeze(-1)  # [B]
+
+            # Planning energy E(z_board, delta): LOWER = higher survival/disruption/efficiency, lower bloat/risk
+            # Soft-bound raw_energy to (-2, +2) so it refines the terrain without cancelling out or exploding.
+            raw_energy_unbounded = _fp32_linear(self.head_energy, h_f).squeeze(-1)
+            raw_energy = 2.0 * torch.tanh(raw_energy_unbounded / 2.0)
+            energy = (
+                raw_energy
+                - 1.5 * comp.squeeze(-1)
+                - 0.5 * eff.squeeze(-1)
+                - 0.4 * disr.squeeze(-1)
+                + 0.4 * pred_complexity
+            )
 
         diff_pred = self.diff_proj(delta.float() if delta.dtype != self.diff_proj[0].weight.dtype else delta)
 

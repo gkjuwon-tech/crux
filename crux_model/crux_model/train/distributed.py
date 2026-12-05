@@ -163,8 +163,19 @@ class ModelEMA:
     def update(self, model: nn.Module) -> None:
         raw = unwrap_model(model)
         d = self.decay
-        for ema_p, cur_p in zip(self.module.parameters(), raw.parameters()):
-            ema_p.data.mul_(d).add_(cur_p.data.to(ema_p.device, dtype=ema_p.dtype), alpha=1.0 - d)
+        ema_params = list(self.module.parameters())
+        cur_params = list(raw.parameters())
+        if (
+            ema_params
+            and ema_params[0].device == cur_params[0].device
+            and ema_params[0].dtype == cur_params[0].dtype
+            and hasattr(torch, "_foreach_mul_")
+        ):
+            torch._foreach_mul_(ema_params, d)
+            torch._foreach_add_(ema_params, cur_params, alpha=1.0 - d)
+        else:
+            for ema_p, cur_p in zip(ema_params, cur_params):
+                ema_p.data.mul_(d).add_(cur_p.data.to(ema_p.device, dtype=ema_p.dtype), alpha=1.0 - d)
         for ema_b, cur_b in zip(self.module.buffers(), raw.buffers()):
             ema_b.copy_(cur_b.to(ema_b.device, dtype=ema_b.dtype))
 

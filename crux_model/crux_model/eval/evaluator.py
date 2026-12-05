@@ -167,8 +167,10 @@ class CruxEvaluator:
             if "hype_preds" in out and "hype_energy" in out:
                 hp = out["hype_preds"].float().cpu().numpy()
                 he = out["hype_energy"].float().cpu().numpy()
-                hype_comp_drifts.append(hp[:, 3] - preds[:, 3])
-                hype_energy_drifts.append(he - energies)
+                ref_p = out.get("hype_ref_preds", out["preds"]).float().cpu().numpy()
+                ref_e = out.get("hype_ref_energy", out["energy"]).float().cpu().numpy()
+                hype_comp_drifts.append(hp[:, 3] - ref_p[:, 3])
+                hype_energy_drifts.append(he - ref_e)
 
             # Evaluate Latent Planner Lift on the first few graveyard cases in evaluation
             if run_planner_lift and b_idx < 4:
@@ -210,6 +212,8 @@ class CruxEvaluator:
         twin_energy_wins: List[float] = []
         twin_comp_wins: List[float] = []
         twin_surfs: List[float] = []
+        twin_abs_egaps: List[float] = []
+        twin_exact_ties = 0
 
         for t_idx, tbatch in enumerate(twin_loader):
             if max_batches is not None and t_idx >= max_batches:
@@ -224,6 +228,8 @@ class CruxEvaluator:
             twin_energy_wins.extend((w_e < l_e).float().cpu().tolist())
             twin_comp_wins.extend((w_c > l_c).float().cpu().tolist())
             twin_surfs.extend(tb["surface_similarity"].float().cpu().tolist())
+            twin_abs_egaps.extend(torch.abs(l_e - w_e).cpu().tolist())
+            twin_exact_ties += int((w_e == l_e).sum().item())
 
         preds_np = np.concatenate(all_preds, axis=0) if all_preds else np.zeros((0, 4), dtype=np.float32)
         targets_np = np.concatenate(all_targets, axis=0) if all_targets else np.zeros((0, 4), dtype=np.float32)
@@ -293,6 +299,7 @@ class CruxEvaluator:
         twin_comp_acc = float(twin_c_arr.mean()) if twin_c_arr.size else 0.0
         hard_mask = twin_s_arr >= 0.45
         twin_acc_hard = float(twin_e_arr[hard_mask].mean()) if hard_mask.any() else twin_acc_overall
+        median_abs_egap = float(np.median(twin_abs_egaps)) if twin_abs_egaps else 0.0
 
         # 5. Hype immunity
         if hype_comp_drifts:
@@ -354,6 +361,8 @@ class CruxEvaluator:
                 "composite_rank_acc": round(twin_comp_acc, 4),
                 "hard_twin_rank_acc_ge045": round(twin_acc_hard, 4),
                 "hard_twin_count": int(hard_mask.sum()),
+                "median_abs_energy_gap": round(median_abs_egap, 5),
+                "exact_ties": int(twin_exact_ties),
             },
             "hype_immunity": {
                 "mean_signed_composite_drift_100": round(hype_signed_drift * 100.0, 3),

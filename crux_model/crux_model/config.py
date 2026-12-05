@@ -36,7 +36,7 @@ class ModelConfig:
     hyper_rank: int = 16
     eq_steps_train: int = 5
     eq_steps_eval: int = 8
-    backprop_last_k: int = 4
+    backprop_last_k: int = 5
     dropout: float = 0.05
 
     # Latent World-Transition & Flow Generator
@@ -60,6 +60,8 @@ class DataConfig:
     num_workers: int = 4
     prefetch_factor: int = 2
     seed: int = 42
+    mix_row_groups: int = 8
+    balanced_eval: bool = True
 
     # Hype-vaccination augmentation
     enable_hype_aug: bool = True
@@ -87,6 +89,7 @@ class LossConfig:
 
     # Twin contrastive public execution
     w_twin_rank: float = 1.5
+    w_twin_comp_rank: float = 1.0
     twin_beta: float = 4.0
     twin_margin: float = 0.50
     w_twin_delta: float = 1.0
@@ -104,7 +107,8 @@ class LossConfig:
 
     # Aux byte-surprise LM + ponder + slot sparsity
     w_byte_lm: float = 0.05
-    w_ponder: float = 0.01
+    w_ponder: float = 0.02
+    target_ponder_steps: float = 3.0
     w_slot_sparsity: float = 0.01
 
     # Conditional Rectified Flow Matching

@@ -101,14 +101,14 @@ class CruxLossEngine(nn.Module):
         # 4. JEPA / VICReg Anti-Collapse on `z_board` & `delta`
         l_vicreg = 0.5 * (self._vicreg_loss(out["z_board"]) + self._vicreg_loss(out["delta"]))
 
-        # 5. Adversarial Hype-Vaccination Invariance
+        # 5. Adversarial Hype-Vaccination Invariance (struct-matched raw-text reference)
         if "hype_energy" in out and "hype_preds" in out:
             h_e = out["hype_energy"].float()
-            c_e = out["energy"].float().detach()
+            c_e = out.get("hype_ref_energy", out["energy"]).float().detach()
             h_p = out["hype_preds"].float()
-            c_p = preds.detach()
+            c_p = out.get("hype_ref_preds", preds).float().detach()
             h_d = out["hype_delta"].float()
-            c_d = out["delta"].float().detach()
+            c_d = out.get("hype_ref_delta", out["delta"]).float().detach()
 
             sym_e = F.smooth_l1_loss(h_e, c_e, beta=0.05)
             # Strongly penalize artificial upward inflation of survival/composite when fluff is injected
@@ -118,9 +118,14 @@ class CruxLossEngine(nn.Module):
         else:
             l_hype = preds.new_zeros(())
 
-        # 6. Auxiliary Byte-Surprise LM + Ponder + Sparsemax Sparsity across board & proposal
+        # 6. Auxiliary Byte-Surprise LM + Target-Centered Ponder + Sparsemax Sparsity
+        # Penalizing raw `ponder_cost` monotonically collapsed halting to step 0 (ponder=1.0).
+        # Target-centered quadratic regularization keeps multi-step equilibrium settling alive!
         l_byte_lm = out.get("byte_lm_loss", preds.new_zeros(())).float()
-        l_ponder = out.get("ponder_cost", preds.new_zeros(())).float()
+        ponder_steps = out.get("ponder_cost", preds.new_zeros(())).float()
+        target_ponder = float(getattr(self.cfg, "target_ponder_steps", 3.0))
+        l_ponder_reg = (ponder_steps - target_ponder).pow(2)
+
         alpha_b = out["alpha_board_slots"].float().clamp(min=1e-7)
         alpha_pc = out["alpha_prop_crux"].float().clamp(min=1e-7)
         alpha_pb = out["alpha_prop_bloat"].float().clamp(min=1e-7)
@@ -130,7 +135,7 @@ class CruxLossEngine(nn.Module):
         l_sparsity = (ent_b + ent_pc + ent_pb) / 3.0
         l_aux = (
             self.cfg.w_byte_lm * l_byte_lm
-            + self.cfg.w_ponder * l_ponder
+            + self.cfg.w_ponder * l_ponder_reg
             + self.cfg.w_slot_sparsity * l_sparsity
         )
 
@@ -159,7 +164,7 @@ class CruxLossEngine(nn.Module):
             "hype": l_hype.detach(),
             "aux": l_aux.detach(),
             "byte_lm": l_byte_lm.detach(),
-            "ponder": l_ponder.detach(),
+            "ponder": ponder_steps.detach(),
             "flow": l_flow.detach(),
         }
 
@@ -186,6 +191,12 @@ class CruxLossEngine(nn.Module):
         # Lower energy MUST correspond to winner: enforce (E_win - E_lose) <= -margin
         l_rank = (hard_mult * F.softplus(self.cfg.twin_beta * (e_win - e_lose + margin))).mean()
 
+        # Direct composite ranking margin so energy & composite stay tightly co-aligned
+        c_win = win["preds"].float()[:, 3]
+        c_lose = lose["preds"].float()[:, 3]
+        comp_margin = 0.25 * gap
+        l_comp_rank = (hard_mult * F.softplus(6.0 * (c_lose - c_win + comp_margin))).mean()
+
         # Explicit 4-axis gap consistency
         pred_gap = win["preds"].float() - lose["preds"].float()
         true_gap = batch["winner_targets"].float() - batch["loser_targets"].float()
@@ -206,21 +217,36 @@ class CruxLossEngine(nn.Module):
             + F.smooth_l1_loss(lose["preds"].float(), batch["loser_targets"].float(), beta=0.05)
         )
 
+        # Light auxiliary byte-LM supervision on twin proposals so the byte encoder learns from twin texts directly
+        l_twin_lm = 0.5 * (
+            win.get("byte_lm_loss", e_win.new_zeros(())).float()
+            + lose.get("byte_lm_loss", e_win.new_zeros(())).float()
+        )
+
+        w_comp_rank = float(getattr(self.cfg, "w_twin_comp_rank", 1.0))
         total = twin_mult * (
             self.cfg.w_twin_rank * l_rank
+            + w_comp_rank * l_comp_rank
             + self.cfg.w_twin_delta * l_delta
             + self.cfg.w_twin_diff_cos * l_twin_diff
             + 0.3 * l_abs
-        )
+        ) + (0.02 * l_twin_lm)
 
         rank_acc = (e_win < e_lose).float().mean().detach()
+        comp_acc = (c_win > c_lose).float().mean().detach()
+        abs_e_gap_med = torch.median(torch.abs(e_lose - e_win)).detach()
+        exact_ties = (e_win == e_lose).float().sum().detach()
 
         return {
             "total": total,
             "twin_rank": l_rank.detach(),
+            "twin_comp_rank": l_comp_rank.detach(),
             "twin_delta": l_delta.detach(),
             "twin_diff": l_twin_diff.detach(),
             "twin_acc": rank_acc,
+            "twin_comp_acc": comp_acc,
+            "energy_gap_med": abs_e_gap_med,
+            "exact_ties": exact_ties,
         }
 
 

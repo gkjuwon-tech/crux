@@ -61,6 +61,12 @@ class CruxTrainer:
         self.cfg = cfg
         self.dist = dist_state
         self.device = dist_state.device
+        if self.device.type == "cuda":
+            torch.backends.cuda.matmul.allow_tf32 = True
+            torch.backends.cudnn.allow_tf32 = True
+            torch.backends.cudnn.benchmark = True
+            if hasattr(torch, "set_float32_matmul_precision"):
+                torch.set_float32_matmul_precision("high")
         self.output_dir = Path(output_dir or cfg.train.output_dir)
         if is_main_process(self.dist):
             self.output_dir.mkdir(parents=True, exist_ok=True)
@@ -94,7 +100,8 @@ class CruxTrainer:
             counts = unwrap_model(self.raw_model).count_parameters()
             print(
                 f"[CruxTrainer] Model `{cfg.name}` ready on {self.device} "
-                f"(world_size={self.dist.world_size}, params={counts['total']:,})",
+                f"(world_size={self.dist.world_size}, params={counts['total']:,}, "
+                f"precision={cfg.train.precision}, compile={cfg.train.compile_model})",
                 flush=True,
             )
 
@@ -148,7 +155,10 @@ class CruxTrainer:
             print(
                 f"[Eval Stage {stage_idx} step {stage_step}] score={val_score:.4f} | "
                 f"comp_MAE={report['axes']['composite']['mae_100']:.2f} | "
-                f"twin_acc={report['twins']['energy_rank_acc']:.2%} | "
+                f"twin_acc={report['twins']['energy_rank_acc']:.2%} "
+                f"(hard={report['twins']['hard_twin_rank_acc_ge045']:.2%}, "
+                f"e_gap={report['twins'].get('median_abs_energy_gap', 0.0):.4f}, "
+                f"ties={report['twins'].get('exact_ties', 0)}) | "
                 f"grave_AUC={report['graveyard']['roc_auc']:.4f} | "
                 f"hype_abs={report['hype_immunity']['mean_abs_composite_drift_100']:.2f}",
                 flush=True,
@@ -196,19 +206,33 @@ class CruxTrainer:
             p.requires_grad_(True)
         self.model.train()
 
-        optimizer = torch.optim.AdamW(
-            raw.parameter_groups(stage_cfg.weight_decay),
-            lr=stage_cfg.lr,
-            betas=(0.9, 0.95),
-            eps=1e-8,
-        )
+        use_fused = self.device.type == "cuda"
+        try:
+            optimizer = torch.optim.AdamW(
+                raw.parameter_groups(stage_cfg.weight_decay),
+                lr=stage_cfg.lr,
+                betas=(0.9, 0.95),
+                eps=1e-8,
+                fused=use_fused,
+            )
+        except Exception:
+            optimizer = torch.optim.AdamW(
+                raw.parameter_groups(stage_cfg.weight_decay),
+                lr=stage_cfg.lr,
+                betas=(0.9, 0.95),
+                eps=1e-8,
+            )
         use_fp16 = self.device.type == "cuda" and self.cfg.train.precision == "fp16"
         scaler = torch.amp.GradScaler("cuda", init_scale=2048.0, enabled=use_fp16) if use_fp16 else None
 
         if resume_ckpt_path is not None and start_step > 0:
             r_ckpt = torch.load(Path(resume_ckpt_path), map_location=self.device, weights_only=False)
             if r_ckpt.get("optimizer") is not None:
-                optimizer.load_state_dict(r_ckpt["optimizer"])
+                try:
+                    optimizer.load_state_dict(r_ckpt["optimizer"])
+                except Exception as exc:
+                    if is_main_process(self.dist):
+                        print(f"[CruxTrainer] Optimizer state skipped on resume ({exc}); starting fresh AdamW.", flush=True)
             if scaler is not None and r_ckpt.get("scaler") is not None:
                 scaler.load_state_dict(r_ckpt["scaler"])
             del r_ckpt
@@ -227,6 +251,14 @@ class CruxTrainer:
         t_start = time.time()
         consecutive_nonfinite = 0
 
+        def _organ_grad_norm(mod: torch.nn.Module) -> float:
+            sq = 0.0
+            for p in mod.parameters():
+                if p.grad is not None:
+                    g = p.grad.detach().float()
+                    sq += float(g.pow(2).sum().item())
+            return math.sqrt(sq)
+
         for step in range(start_step, total_steps):
             lr_cur = _cosine_warmup_lr(
                 step,
@@ -241,7 +273,9 @@ class CruxTrainer:
             optimizer.zero_grad(set_to_none=True)
             # Identical hype toggle across all DDP ranks for branch consistency
             do_hype = (step % 10) < round(stage_cfg.hype_aug_prob * 10)
-            micro_logs: Dict[str, float] = {}
+            step_done = step + 1
+            should_log = (step_done % max(1, stage_cfg.log_interval) == 0) or (step_done == total_steps)
+            micro_tensors: Dict[str, torch.Tensor] = {}
             forward_nonfinite = False
 
             for micro in range(grad_accum):
@@ -276,41 +310,49 @@ class CruxTrainer:
                         )
                         loss = (l_item["total"] + l_twin["total"]) / float(grad_accum)
 
-                    if not torch.isfinite(loss):
-                        if scaler is not None:
-                            forward_nonfinite = True
-                            break
-                        raise RuntimeError(f"Non-finite loss encountered at stage={stage_idx} step={step}: {loss.item()}")
+                    # Only check finiteness on CPU in FP16 or on log steps (avoids per-step CUDA sync stall in BF16)
+                    if scaler is not None or should_log:
+                        if not torch.isfinite(loss):
+                            if scaler is not None:
+                                forward_nonfinite = True
+                                break
+                            raise RuntimeError(f"Non-finite loss encountered at stage={stage_idx} step={step}: {loss.item()}")
 
                     if scaler is not None:
                         scaler.scale(loss).backward()
                     else:
                         loss.backward()
 
-                combined = {
-                    "loss": float(l_item["total"].item() + l_twin["total"].item()),
-                    "item_loss": float(l_item["total"].item()),
-                    "twin_loss": float(l_twin["total"].item()),
-                    "reg": float(l_item["reg"].item()),
-                    "bucket": float(l_item["bucket"].item()),
-                    "graveyard_fp": float(l_item["graveyard_fp"].item()),
-                    "flow": float(l_item["flow"].item()),
-                    "hype": float(l_item["hype"].item()),
-                    "twin_acc": float(l_twin["twin_acc"].item()),
-                    "ponder": float(l_item["ponder"].item()),
-                }
-                for k, v in combined.items():
-                    micro_logs[k] = micro_logs.get(k, 0.0) + v / float(grad_accum)
+                if should_log:
+                    combined_t = {
+                        "loss": (l_item["total"].detach() + l_twin["total"].detach()),
+                        "item_loss": l_item["total"].detach(),
+                        "twin_loss": l_twin["total"].detach(),
+                        "reg": l_item["reg"],
+                        "bucket": l_item["bucket"],
+                        "graveyard_fp": l_item["graveyard_fp"],
+                        "flow": l_item["flow"],
+                        "hype": l_item["hype"],
+                        "twin_acc": l_twin["twin_acc"],
+                        "twin_comp_acc": l_twin["twin_comp_acc"],
+                        "energy_gap_med": l_twin["energy_gap_med"],
+                        "exact_ties": l_twin["exact_ties"],
+                        "ponder": l_item["ponder"],
+                    }
+                    for k, v in combined_t.items():
+                        val = v.float() / float(grad_accum)
+                        micro_tensors[k] = val if k not in micro_tensors else (micro_tensors[k] + val)
 
             step_skipped = False
             grad_norm = 0.0
+            organ_gnorms: Dict[str, float] = {}
             if forward_nonfinite:
                 step_skipped = True
                 optimizer.zero_grad(set_to_none=True)
                 consecutive_nonfinite += 1
                 if is_main_process(self.dist):
                     print(
-                        f"[S{stage_idx} {step + 1:5d}/{total_steps}] Skipping FP16 step (non-finite forward loss, "
+                        f"[S{stage_idx} {step_done:5d}/{total_steps}] Skipping FP16 step (non-finite forward loss, "
                         f"{consecutive_nonfinite}/10)",
                         flush=True,
                     )
@@ -323,6 +365,13 @@ class CruxTrainer:
                 if scaler is not None:
                     prev_scale = scaler.get_scale()
                     scaler.unscale_(optimizer)
+                    if should_log:
+                        organ_gnorms = {
+                            "enc_gn": _organ_grad_norm(raw.encoder),
+                            "core_gn": _organ_grad_norm(raw.core),
+                            "world_gn": _organ_grad_norm(raw.world),
+                            "flow_gn": _organ_grad_norm(raw.flow_gen),
+                        }
                     grad_norm = float(torch.nn.utils.clip_grad_norm_(self.model.parameters(), self.cfg.train.max_grad_norm).item())
                     scaler.step(optimizer)
                     scaler.update()
@@ -331,7 +380,7 @@ class CruxTrainer:
                         consecutive_nonfinite += 1
                         if is_main_process(self.dist):
                             print(
-                                f"[S{stage_idx} {step + 1:5d}/{total_steps}] FP16 GradScaler overflow "
+                                f"[S{stage_idx} {step_done:5d}/{total_steps}] FP16 GradScaler overflow "
                                 f"(scale {prev_scale:.0f}->{scaler.get_scale():.0f}, gnorm={grad_norm}, "
                                 f"{consecutive_nonfinite}/10)",
                                 flush=True,
@@ -344,7 +393,16 @@ class CruxTrainer:
                     else:
                         consecutive_nonfinite = 0
                 else:
-                    grad_norm = float(torch.nn.utils.clip_grad_norm_(self.model.parameters(), self.cfg.train.max_grad_norm).item())
+                    if should_log:
+                        organ_gnorms = {
+                            "enc_gn": _organ_grad_norm(raw.encoder),
+                            "core_gn": _organ_grad_norm(raw.core),
+                            "world_gn": _organ_grad_norm(raw.world),
+                            "flow_gn": _organ_grad_norm(raw.flow_gen),
+                        }
+                    gn_t = torch.nn.utils.clip_grad_norm_(self.model.parameters(), self.cfg.train.max_grad_norm)
+                    if should_log:
+                        grad_norm = float(gn_t.item())
                     optimizer.step()
                     consecutive_nonfinite = 0
 
@@ -354,17 +412,20 @@ class CruxTrainer:
                 if not step_skipped:
                     self.global_step += 1
 
-            step_done = step + 1
-
-            if not forward_nonfinite and (step_done % max(1, stage_cfg.log_interval) == 0 or step_done == total_steps):
+            if not forward_nonfinite and should_log:
+                micro_logs = {k: float(v.item()) for k, v in micro_tensors.items()}
                 reduced = all_reduce_dict(micro_logs, self.device)
                 elapsed = max(1e-3, time.time() - t_start)
                 if is_main_process(self.dist):
                     print(
                         f"[S{stage_idx} {step_done:5d}/{total_steps}] g={self.global_step} "
                         f"loss={reduced['loss']:.4f} (reg={reduced['reg']:.3f} twin={reduced['twin_loss']:.3f} "
-                        f"acc={reduced['twin_acc']:.1%} flow={reduced['flow']:.3f}) "
-                        f"lr={lr_cur:.2e} gnorm={grad_norm:.2f} dt={elapsed:.1f}s",
+                        f"acc={reduced['twin_acc']:.1%} comp_acc={reduced['twin_comp_acc']:.1%} "
+                        f"e_gap={reduced['energy_gap_med']:.4f} ties={int(round(reduced['exact_ties']))} "
+                        f"flow={reduced['flow']:.3f} pnd={reduced['ponder']:.2f}) "
+                        f"gn={grad_norm:.2f}[E={organ_gnorms.get('enc_gn', 0):.2f}/C={organ_gnorms.get('core_gn', 0):.2f}/"
+                        f"W={organ_gnorms.get('world_gn', 0):.2f}/F={organ_gnorms.get('flow_gn', 0):.2f}] "
+                        f"lr={lr_cur:.2e} dt={elapsed:.1f}s",
                         flush=True,
                     )
                     self._log_metrics({
@@ -374,6 +435,7 @@ class CruxTrainer:
                         "global_step": self.global_step,
                         "lr": lr_cur,
                         "grad_norm": grad_norm,
+                        **organ_gnorms,
                         **reduced,
                     })
 

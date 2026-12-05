@@ -210,6 +210,9 @@ class DynamicEquilibriumBrain(nn.Module):
             nn.SiLU(),
             nn.Linear(D // 4, 1),
         )
+        # Bias < 0 starts p_0 around ~0.23 so the core actually settles across multiple steps
+        # instead of immediately collapsing onto step 0 (which previously severed encoder gradients).
+        nn.init.constant_(self.halt_head[-1].bias, -1.2)
         self.out_norm = RMSNorm(D)
 
     def _run_step(
