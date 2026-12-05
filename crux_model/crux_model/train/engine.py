@@ -362,17 +362,23 @@ class CruxTrainer:
                         f"at stage={stage_idx} step={step}"
                     )
             else:
+                def _clip_organs(max_norm: float) -> Tuple[float, Dict[str, float]]:
+                    enc_g = float(torch.nn.utils.clip_grad_norm_(raw.encoder.parameters(), max_norm).item())
+                    core_g = float(torch.nn.utils.clip_grad_norm_(raw.core.parameters(), max_norm).item())
+                    world_g = float(torch.nn.utils.clip_grad_norm_(raw.world.parameters(), max_norm).item())
+                    flow_g = float(torch.nn.utils.clip_grad_norm_(raw.flow_gen.parameters(), max_norm).item())
+                    tot = math.sqrt(enc_g * enc_g + core_g * core_g + world_g * world_g + flow_g * flow_g)
+                    return tot, {
+                        "enc_gn": enc_g,
+                        "core_gn": core_g,
+                        "world_gn": world_g,
+                        "flow_gn": flow_g,
+                    }
+
                 if scaler is not None:
                     prev_scale = scaler.get_scale()
                     scaler.unscale_(optimizer)
-                    if should_log:
-                        organ_gnorms = {
-                            "enc_gn": _organ_grad_norm(raw.encoder),
-                            "core_gn": _organ_grad_norm(raw.core),
-                            "world_gn": _organ_grad_norm(raw.world),
-                            "flow_gn": _organ_grad_norm(raw.flow_gen),
-                        }
-                    grad_norm = float(torch.nn.utils.clip_grad_norm_(self.model.parameters(), self.cfg.train.max_grad_norm).item())
+                    grad_norm, organ_gnorms = _clip_organs(self.cfg.train.max_grad_norm)
                     scaler.step(optimizer)
                     scaler.update()
                     if scaler.get_scale() < prev_scale or not math.isfinite(grad_norm):
@@ -394,15 +400,13 @@ class CruxTrainer:
                         consecutive_nonfinite = 0
                 else:
                     if should_log:
-                        organ_gnorms = {
-                            "enc_gn": _organ_grad_norm(raw.encoder),
-                            "core_gn": _organ_grad_norm(raw.core),
-                            "world_gn": _organ_grad_norm(raw.world),
-                            "flow_gn": _organ_grad_norm(raw.flow_gen),
-                        }
-                    gn_t = torch.nn.utils.clip_grad_norm_(self.model.parameters(), self.cfg.train.max_grad_norm)
-                    if should_log:
-                        grad_norm = float(gn_t.item())
+                        grad_norm, organ_gnorms = _clip_organs(self.cfg.train.max_grad_norm)
+                    else:
+                        # Zero-sync per-organ clipping on non-log steps
+                        torch.nn.utils.clip_grad_norm_(raw.encoder.parameters(), self.cfg.train.max_grad_norm)
+                        torch.nn.utils.clip_grad_norm_(raw.core.parameters(), self.cfg.train.max_grad_norm)
+                        torch.nn.utils.clip_grad_norm_(raw.world.parameters(), self.cfg.train.max_grad_norm)
+                        torch.nn.utils.clip_grad_norm_(raw.flow_gen.parameters(), self.cfg.train.max_grad_norm)
                     optimizer.step()
                     consecutive_nonfinite = 0
 

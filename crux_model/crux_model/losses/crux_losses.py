@@ -189,13 +189,20 @@ class CruxLossEngine(nn.Module):
         margin = self.cfg.twin_margin * gap
 
         # Lower energy MUST correspond to winner: enforce (E_win - E_lose) <= -margin
-        l_rank = (hard_mult * F.softplus(self.cfg.twin_beta * (e_win - e_lose + margin))).mean()
+        # Pairwise label smoothing (eps=0.05) prevents overconfident memorization of repeated
+        # training winners and noisy real-world outcome labels.
+        eps_ls = 0.05
+        pos_rank = F.softplus(self.cfg.twin_beta * (e_win - e_lose + margin))
+        neg_rank = F.softplus(self.cfg.twin_beta * (e_lose - e_win + margin))
+        l_rank = (hard_mult * ((1.0 - eps_ls) * pos_rank + eps_ls * neg_rank)).mean()
 
         # Direct composite ranking margin so energy & composite stay tightly co-aligned
         c_win = win["preds"].float()[:, 3]
         c_lose = lose["preds"].float()[:, 3]
         comp_margin = 0.25 * gap
-        l_comp_rank = (hard_mult * F.softplus(6.0 * (c_lose - c_win + comp_margin))).mean()
+        pos_comp = F.softplus(6.0 * (c_lose - c_win + comp_margin))
+        neg_comp = F.softplus(6.0 * (c_win - c_lose + comp_margin))
+        l_comp_rank = (hard_mult * ((1.0 - eps_ls) * pos_comp + eps_ls * neg_comp)).mean()
 
         # Explicit 4-axis gap consistency
         pred_gap = win["preds"].float() - lose["preds"].float()

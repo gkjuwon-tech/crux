@@ -15,7 +15,7 @@ model:
   eq_steps_train: 5
   eq_steps_eval: 8
   backprop_last_k: 5
-  dropout: 0.05
+  dropout: 0.10
   world_hidden: 640
   flow_hidden: 640
   flow_layers: 4
@@ -53,11 +53,11 @@ train:
   seed: 42
   stage1:
     enabled: true
-    steps: 15000
-    lr: 0.00050
-    warmup_steps: 600
+    steps: 9000
+    lr: 0.00030
+    warmup_steps: 400
     weight_decay: 0.05
-    twin_loss_mult: 1.25
+    twin_loss_mult: 0.85
     hype_aug_prob: 0.5
     hype_loss_mult: 1.0
     graveyard_fp_mult: 1.0
@@ -66,24 +66,24 @@ train:
     log_interval: 25
   stage2:
     enabled: true
-    steps: 6000
-    lr: 0.00015
-    warmup_steps: 250
-    weight_decay: 0.03
-    twin_loss_mult: 2.25
+    steps: 5000
+    lr: 0.00010
+    warmup_steps: 200
+    weight_decay: 0.05
+    twin_loss_mult: 1.75
     hype_aug_prob: 1.0
     hype_loss_mult: 2.0
     graveyard_fp_mult: 1.6
-    twin_min_surface_sim: 0.35
+    twin_min_surface_sim: 0.30
     eval_interval: 400
     save_interval: 400
     log_interval: 25
   stage3:
     enabled: true
-    steps: 2500
-    lr: 0.00005
-    warmup_steps: 120
-    weight_decay: 0.01
+    steps: 2000
+    lr: 0.00004
+    warmup_steps: 100
+    weight_decay: 0.02
     eval_interval: 250
     save_interval: 250
     log_interval: 20

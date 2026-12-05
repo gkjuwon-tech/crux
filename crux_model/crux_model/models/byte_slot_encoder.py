@@ -162,7 +162,13 @@ class DynamicByteSlotEncoder(nn.Module):
         mask_t = attn_mask[:, :L]
 
         role_vec = self.role_emb.weight[role_id].view(1, 1, -1)
-        h = self.byte_emb(b_ids_t) + role_vec
+        h = self.byte_emb(b_ids_t)
+        if self.training:
+            # Light byte-position dropout (6%) prevents memorizing exact byte strings of repeated
+            # twin winners while keeping causal next-byte targets intact and eval() deterministic.
+            keep_mask = (torch.rand((B, L, 1), device=h.device) > 0.06).to(h.dtype)
+            h = h * keep_mask
+        h = h + role_vec
 
         use_ckpt = self.cfg.grad_checkpointing and self.training and torch.is_grad_enabled()
         for conv in self.conv_blocks:

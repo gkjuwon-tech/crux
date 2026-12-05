@@ -200,7 +200,8 @@ class CruxStreamingItemDataset(IterableDataset):
 
         # Interleave across `mix_row_groups` Parquet row groups simultaneously so source-ordered
         # Parquet chunks never starve other domains for hundreds of steps.
-        chunk_size = self.mix_row_groups if do_mix else 1
+        # In balanced_eval mode, interleave ALL row groups so every domain is equally covered.
+        chunk_size = len(rg_indices) if self.balanced_eval else (self.mix_row_groups if do_mix else 1)
         for start in range(0, len(rg_indices), chunk_size):
             rg_chunk = rg_indices[start : start + chunk_size]
             buffers: List[Tuple[Dict[str, list], np.ndarray, int]] = []
@@ -398,7 +399,7 @@ class CruxStreamingTwinDataset(IterableDataset):
         pick_rng = np.random.default_rng(
             (self.seed + 7919 * (global_shard + 1) + epoch_idx * 131) if self.shuffle else (self.seed + 35791)
         )
-        chunk_size = self.mix_row_groups if do_mix else 1
+        chunk_size = len(rg_indices) if self.balanced_eval else (self.mix_row_groups if do_mix else 1)
 
         for start in range(0, len(rg_indices), chunk_size):
             rg_chunk = rg_indices[start : start + chunk_size]
