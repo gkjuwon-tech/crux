@@ -46,7 +46,7 @@ train:
   use_ema: true
   ema_on_cpu: false
   use_fsdp: false
-  compile_model: true
+  compile_model: false
   val_max_batches: 32
   eval_max_batches: 128
   tensorboard: true
